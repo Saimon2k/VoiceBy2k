@@ -378,6 +378,10 @@ Release-сборка, проверка манифеста/подписи, upload
 `RTCPeerConnection` через CallServer дошли до `connected`, PCMU/8000 согласован, 25/25 кадров
 получено. После исправлений must-fix заново проверено: клиент собирается с **0 warnings / 0 errors**.
 
+Релиз **v0.2** собран и опубликован CI по тегу (`Android APK`, run 45483593069): success,
+APK `com.voiceby2k.callclient-Signed.apk` — 26 710 049 байт, `versionName=0.2`, `versionCode=2`,
+`sha256:35822a37…` (совпадает с digest ассета). Релиз v0.1 (Шаги 1–3) остаётся в истории.
+
 Шаги 4–5 добавляют `WebRtcCallService` и UI; клиент по-прежнему собирается без предупреждений,
 APK содержит встроенные managed-сборки (`lib/arm64-v8a/lib_{CallClient,SIPSorcery,...}.dll.so`).
 
