@@ -3,6 +3,9 @@
 Прямой P2P-аудиозвонок между двумя Android-устройствами. Весь стек на .NET/C#:
 ASP.NET Core + SignalR (сигналинг) и .NET MAUI + SIPSorcery (клиент).
 
+[![Android APK](https://github.com/Saimon2k/VoiceBy2k/actions/workflows/android-release.yml/badge.svg)](https://github.com/Saimon2k/VoiceBy2k/actions/workflows/android-release.yml)
+[Релиз v0.1](https://github.com/Saimon2k/VoiceBy2k/releases/tag/v0.1) — APK собран в CI.
+
 План работ — [`docs/plan.md`](docs/plan.md) (исходный документ, sha256 совпадает с выданным).
 
 ## Статус
@@ -23,6 +26,8 @@ VoiceBy2k/
 ├── README.md
 ├── nuget.config                    # локальный globalPackagesFolder внутри репозитория
 ├── .gitignore
+├── .github/workflows/
+│   └── android-release.yml         # CI: сборка APK и релиз по тегу v*
 ├── docs/
 │   └── plan.md                     # исходный план разработки
 ├── notes/                          # результаты исследования API (проверено компиляцией/reflection)
@@ -165,6 +170,26 @@ adb install -r src/CallClient/bin/Debug/net10.0-android/android-arm64/com.voiceb
   src/CallClient/bin/Debug/net10.0-android/com.voiceby2k.callclient-Signed.apk
 ```
 
+### CI и релизы (GitHub Actions)
+
+Флоу [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml) собирает
+подписанный APK (Release, arm64, managed-сборки встроены) и прикладывает его к GitHub Release:
+
+- **по тегу**: `git tag -a v0.2 -m "..." && git push origin v0.2` — флоу запустится сам,
+  соберёт APK и создаст/обновит релиз с этим тегом;
+- **вручную**: `gh workflow run "Android APK" --ref main -f tag=v0.1` — сборка с публикацией
+  релиза для указанного тега (без параметра `tag` — только артефакт workflow).
+
+Релиз v0.1: <https://github.com/Saimon2k/VoiceBy2k/releases/tag/v0.1> (APK ~26 МБ,
+`com.voiceby2k.callclient-Signed.apk`, подписан debug-ключом CI — только для тестов).
+
+Скачать APK из последнего релиза:
+
+```bash
+gh release download v0.1 -p com.voiceby2k.callclient-Signed.apk
+adb install -r com.voiceby2k.callclient-Signed.apk
+```
+
 ## 3. `AndroidAudioEndPoint` (критический узел)
 
 Готового Android-эндпоинта в SIPSorcery **нет** (пакета `SIPSorceryMedia.Android` не существует),
@@ -266,6 +291,11 @@ audio focus/jitter-буфера в эндпоинте, `ExternalAudioSourceRawSa
 Манифест собранного APK (`aapt2`): `minSdkVersion=24`, `targetSdkVersion=36`,
 `usesCleartextTraffic=true`, permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `RECORD_AUDIO`,
 `MODIFY_AUDIO_SETTINGS`, label `VoiceBy2k`, package `com.voiceby2k.callclient`.
+
+CI (GitHub Actions, run 45469956150): **success** — все шаги зелёные (SDK 36, MAUI workload,
+Release-сборка, проверка манифеста/подписи, upload artifact, создание релиза). APK релиза v0.1:
+26 381 361 байт, `sha256:11bdb3e4…` (на CI debug-keystore создаётся заново, поэтому digest
+отличается от локальной сборки — это нормально).
 
 Оговорка: на реальном устройстве/эмуляторе звонок ещё не запускался (нет подключённого Android
 устройства) — это следующий шаг после Шагов 4–5. 8 кГц G.711, задержка и эхо на конкретном
