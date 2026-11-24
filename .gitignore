@@ -1,0 +1,31 @@
+# .NET build output
+bin/
+obj/
+*.user
+*.suo
+
+# Локально установленный SDK и кэши (см. tools/dotnet.sh, nuget.config)
+.dotnet/
+.dotnet-home/
+.nuget-packages/
+
+# IDE
+.vs/
+.idea/
+.vscode/
+
+# Android / MAUI артефакты (появятся на Шаге 2)
+*.apk
+*.aab
+*.keystore
+
+# Временные файлы сборки
+.tmp/
+.xdg-data/
+
+# Локальный Android SDK/JDK для сборки APK
+android-sdk/
+jdk/
+
+# Одноразовые probe-проекты для проверки API (артефакты исследования, не исходники)
+probe/

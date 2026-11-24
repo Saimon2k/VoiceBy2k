@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CallClient/CallClient.csproj" />
+    <Project Path="src/CallServer/CallServer.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SignalingSmokeTest/SignalingSmokeTest.csproj" />
+  </Folder>
+</Solution>
