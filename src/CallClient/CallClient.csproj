@@ -21,8 +21,8 @@
 		<ApplicationId>com.voiceby2k.callclient</ApplicationId>
 
 		<!-- Versions -->
-		<ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
-		<ApplicationVersion>1</ApplicationVersion>
+		<ApplicationDisplayVersion>0.2</ApplicationDisplayVersion>
+		<ApplicationVersion>2</ApplicationVersion>
 
 		<!-- AudioRecord/AudioTrack.Builder требуют API 23; берём 24 как безопасный запас (Android 7.0). -->
 		<SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>

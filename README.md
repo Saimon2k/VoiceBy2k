@@ -4,7 +4,7 @@
 ASP.NET Core + SignalR (сигналинг) и .NET MAUI + SIPSorcery (клиент).
 
 [![Android APK](https://github.com/Saimon2k/VoiceBy2k/actions/workflows/android-release.yml/badge.svg)](https://github.com/Saimon2k/VoiceBy2k/actions/workflows/android-release.yml)
-[Релиз v0.1](https://github.com/Saimon2k/VoiceBy2k/releases/tag/v0.1) — APK собран в CI.
+[Релиз v0.2](https://github.com/Saimon2k/VoiceBy2k/releases/tag/v0.2) — APK собран в CI.
 
 План работ — [`docs/plan.md`](docs/plan.md) (исходный документ, sha256 совпадает с выданным).
 
@@ -182,15 +182,18 @@ adb install -r src/CallClient/bin/Debug/net10.0-android/android-arm64/com.voiceb
 - **вручную**: `gh workflow run "Android APK" --ref main -f tag=v0.1` — сборка с публикацией
   релиза для указанного тега (без параметра `tag` — только артефакт workflow).
 
-Релиз v0.1: <https://github.com/Saimon2k/VoiceBy2k/releases/tag/v0.1> (APK ~26 МБ,
+Релиз v0.2: <https://github.com/Saimon2k/VoiceBy2k/releases/tag/v0.2> (APK ~27 МБ,
 `com.voiceby2k.callclient-Signed.apk`, подписан debug-ключом CI — только для тестов).
 
 Скачать APK из последнего релиза:
 
 ```bash
-gh release download v0.1 -p com.voiceby2k.callclient-Signed.apk
+gh release download v0.2 -p com.voiceby2k.callclient-Signed.apk
 adb install -r com.voiceby2k.callclient-Signed.apk
 ```
+
+Версия APK берётся из `CallClient.csproj` (`ApplicationDisplayVersion`); при новом теге
+обновляйте её, чтобы артефакт соответствовал тегу.
 
 ## 3. `AndroidAudioEndPoint` (критический узел)
 
