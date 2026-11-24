@@ -1,0 +1,118 @@
+name: Android APK
+
+# Флоу собирает подписанный APK клиента при пуше тега v* и прикладывает его к GitHub Release.
+# Ручной запуск (workflow_dispatch) собирает APK и оставляет его артефактом workflow.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Build signed APK (arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_VERSION: '10.0.x'
+      PROJECT: src/CallClient/CallClient.csproj
+      APK_DIR: src/CallClient/bin/Release/net10.0-android/android-arm64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK tools
+        uses: android-actions/setup-android@v3
+
+      - name: Ensure Android platform 36 / build-tools 36
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-<empty>}  ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<empty>}"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          java -version
+          echo "JAVA_HOME=${JAVA_HOME:-<empty>}"
+
+      - name: Install .NET MAUI Android workload
+        run: dotnet workload install maui-android
+
+      - name: Restore
+        run: dotnet restore "$PROJECT"
+
+      - name: Build signed APK (arm64, managed assemblies embedded)
+        run: |
+          dotnet build "$PROJECT" \
+            -c Release \
+            -f net10.0-android \
+            -p:EmbedAssembliesIntoApk=true \
+            -p:RuntimeIdentifier=android-arm64 \
+            -p:AndroidSdkDirectory="${ANDROID_HOME:-/usr/local/lib/android/sdk}" \
+            -p:JavaSdkDirectory="${JAVA_HOME}"
+
+      - name: Verify APK
+        run: |
+          ls -la "$APK_DIR"
+          sha256sum "$APK_DIR"/*-Signed.apk
+          APK="$APK_DIR/com.voiceby2k.callclient-Signed.apk"
+          test -f "$APK" || { echo "::error::Signed APK not found"; exit 1; }
+          # манифест: 4 разрешения + cleartext + minSdk 24
+          AAPT2="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name aapt2 -type f | sort | tail -1)"
+          "$AAPT2" dump permissions "$APK"
+          "$AAPT2" dump badging "$APK" | head -5
+          # подпись (CI использует автоматический debug-keystore .NET Android — только для тестов)
+          APKSIGNER="$(dirname "$AAPT2")/apksigner"
+          "$APKSIGNER" verify --print-certs "$APK" | head -5
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceBy2k-${{ github.ref_name }}-arm64-apk
+          path: ${{ env.APK_DIR }}/*-Signed.apk
+          if-no-files-found: error
+
+      - name: Create GitHub Release with APK
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: VoiceBy2k ${{ github.ref_name }} — P2P аудиозвонок MVP
+          tag_name: ${{ github.ref_name }}
+          draft: false
+          prerelease: true
+          body: |
+            MVP-версия ${{ github.ref_name }} (Шаги 1–3 по плану).
+
+            **Что внутри:**
+            - `CallServer` — ASP.NET Core + SignalR, хаб `/signaling` (`Register`, `SendOffer`, `SendAnswer`, `SendIceCandidate`, `HangUp`);
+            - `CallClient` — .NET MAUI Android (`net10.0-android`), SIPSorcery 10.0.17, SignalR.Client 10.0.15;
+            - `AndroidAudioEndPoint` — `IAudioEndPoint` на `AudioRecord`/`AudioTrack`, PCMU 8 кГц/моно, кадры 20 мс, режим `Mode.InCommunication` (AEC).
+
+            **APK ниже** — `com.voiceby2k.callclient-Signed.apk`, arm64 (все современные телефоны),
+            `minSdk 24`, `targetSdk 36`, managed-сборки встроены, подписан debug-ключом CI
+            (только для тестов, не для Google Play).
+
+            Установка:
+            ```bash
+            adb install -r com.voiceby2k.callclient-Signed.apk
+            ```
+
+            Сервер запускается отдельно: `dotnet run --project src/CallServer` (см. README).
+          files: ${{ env.APK_DIR }}/*-Signed.apk
+          fail_on_unmatched_files: true
