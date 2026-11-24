@@ -15,8 +15,8 @@ ASP.NET Core + SignalR (сигналинг) и .NET MAUI + SIPSorcery (клие�
 | 1 | Solution + SignalR-сервер `CallServer` | ✅ готово, проверено интеграционным тестом (23/23) |
 | 2 | .NET MAUI проект `CallClient` под Android | ✅ готово, собирается в подписанный APK |
 | 3 | `AndroidAudioEndPoint` (AudioRecord/AudioTrack + G.711) | ✅ готово, компилируется в составе APK |
-| 4 | `WebRtcCallService` (SIPSorcery + SignalR) | ⏳ ждёт подтверждения |
-| 5 | Минималистичный UI (`MainPage.xaml`) | ⏳ |
+| 4 | `WebRtcCallService` (SIPSorcery + SignalR) | ✅ готово, собирается в APK |
+| 5 | Минималистичный UI (`MainPage.xaml`) | ✅ готово, собирается в APK |
 
 ## Структура репозитория
 
@@ -44,8 +44,10 @@ VoiceBy2k/
 │   │   └── Properties/launchSettings.json
 │   └── CallClient/                 # Шаги 2–3: .NET MAUI (только Android)
 │       ├── CallClient.csproj       # TargetFramework net10.0-android, SIPSorcery 10.0.17
-│       ├── MauiProgram.cs
-│       ├── App.xaml(.cs), AppShell.xaml(.cs), MainPage.xaml(.cs)
+│       ├── MauiProgram.cs                  # DI: эндпоинт, сервис звонка, страница
+│       ├── App.xaml(.cs)                   # старт без Shell: сразу MainPage
+│       ├── MainPage.xaml(.cs)              # ★ Шаг 5: единственный экран + лог
+│       ├── Services/WebRtcCallService.cs   # ★ Шаг 4: SignalR + RTCPeerConnection + аудио
 │       ├── Platforms/Android/
 │       │   ├── AndroidManifest.xml         # INTERNET/RECORD_AUDIO/MODIFY_AUDIO_SETTINGS + cleartext
 │       │   ├── MainActivity.cs, MainApplication.cs
@@ -253,6 +255,78 @@ pc.OnAudioFrameReceived(EncodedAudioFrame) ──▶ GotEncodedMediaFrame
 - Permission `RECORD_AUDIO` — runtime-разрешение; запрос будет в UI Шага 5
   (`Permissions.RequestAsync<Permissions.Microphone>()`), до этого эндпоинт падает с понятной ошибкой.
 
+## 4. `WebRtcCallService` — сигналинг + WebRTC
+
+Один класс держит одно SignalR-соединение и один `RTCPeerConnection` на звонок.
+
+**Исходящий звонок** (`StartCallAsync`): `createOffer()` → `setLocalDescription()` →
+`SendOffer` через хаб → приём `AnswerReceived` → `setRemoteDescription(answer)` (синхронный,
+возвращает `SetDescriptionResultEnum`, проверяем `== OK`).
+
+**Входящий** (`OfferReceived` → состояние `Ringing` → кнопка «Ответить» → `AnswerAsync`):
+`setRemoteDescription(offer)` → `createAnswer()` → `setLocalDescription()` → `SendAnswer`.
+
+**ICE**: `onicecandidate` → `candidate.toJSON()` → `SendIceCandidate`; входящие кандидаты
+разбираются через `RTCIceCandidateInit.TryParse` и буферизуются, пока remote SDP не применён
+(включая случай, когда входящий звонок ещё звонит и `pc` ещё не создан).
+
+**Аудио-обвязка (ровно по одной подписке, чтобы не дублировать звук):**
+- трек: `new MediaStreamTrack(_audioEndPoint.GetAudioSourceFormats(), SendRecv)` → `pc.addTrack`;
+- отправка: `endpoint.OnAudioSourceEncodedSample` → `pc.SendAudio(durationRtpUnits, sample)`;
+- приём: `pc.OnAudioFrameReceived` → `endpoint.GotEncodedMediaFrame(frame)`;
+- кодек: `pc.OnAudioFormatsNegotiated` → `SetAudioSourceFormat/SetAudioSinkFormat`;
+- старт аудио: `onconnectionstatechange == connected` → `endpoint.Start()`;
+  `disconnected` → пауза/стоп аудио (ICE может восстановиться), `failed/closed` → полная очистка
+  (`pc.close()` + `Dispose()`, отписка обработчиков, `endpoint.Close()`).
+
+**Отличия от буквы плана:** STUN из плана (`stun:://google.com`) невалиден — используются
+`stun:stun.cloudflare.com:3478` и `stun:stun.l.google.com:19302`; ответ на входящий — вручную
+кнопкой «Ответить» (в плане допускалось и авто-ответ); при занятости входящему отправляется
+`HangUp` («занято»).
+
+## 5. UI (`MainPage`)
+
+Один экран, без Shell:
+1. **Адрес сервера** (по умолчанию `http://10.0.2.2:5000` для эмулятора; для реальных телефонов —
+   `http://<LAN-IP Windows>:5000`, см. раздел WSL2 ниже);
+2. **Мой ID** + кнопка **«Подключиться»** (запрашивает разрешение `RECORD_AUDIO` и регистрирует ID);
+3. **ID собеседника** + кнопка **«Позвонить»**;
+4. **«Ответить»** (активна при входящем) и **«Сбросить»**;
+5. **Статус** (Idle/Ringing/In call/Ended) и **живой лог**: SignalR-статусы, SDP/ICE, состояния
+   `checking/connected`, ошибки, сообщения `AndroidAudioEndPoint` — всё с временем.
+Адрес/IDы запоминаются в `Preferences` между запусками.
+
+### Ручной тест на двух телефонах
+
+1. На Windows: запустить `CallServer` (в WSL) и пробросить порт (см. WSL2 ниже).
+2. На обоих телефонах установить APK, открыть приложение.
+3. Телефон A: адрес сервера, `Мой ID = user1` → «Подключиться» (разрешить микрофон).
+4. Телефон B: `Мой ID = user2` → «Подключиться».
+5. A: `ID собеседника = user2` → «Позвонить»; на B — «Ответить».
+6. Ожидаемо в логе обоих: `Offer доставлен`, `Answer применён`, серия `ICE: кандидат ...`,
+   `Состояние соединения: connected`, затем `Аудио запущено: PCMU 8 кГц`.
+7. Проверить, что `/api/users` на сервере показывает `user1, user2`, а на сервере в логе —
+   `Offer routed`, `Answer routed`, `ICE candidate routed`.
+8. «Сбросить» на любом телефоне → у собеседника `PeerHungUp` и состояние `Ended`.
+
+### Ревью Шагов 4–5 и исправления
+
+Независимое ревью: [`notes/review-step4-5.md`](notes/review-step4-5.md) — вердикт **fix-then-ship**.
+Ключевое доказательство из ревью: на Linux-пробе (`probe/review45/`) два реальных
+`RTCPeerConnection` через наш CallServer дошли до состояния `connected`, согласовали PCMU/8000 и
+передали 25/25 аудио-кадров — то есть контракт сигналинга и вызовы SIPSorcery 10.0.17 корректны.
+Ревью нашло 3 Major в обработке ICE; все исправлены (см. раздел «Fixes applied» в отчёте):
+
+- **F1**: буфер ICE-кандидатов больше не очищается при создании `pc` (кандидаты, пришедшие пока
+  телефон звонил, не теряются);
+- **F2**: кандидаты, пришедшие **до** `OfferReceived` (SIPSorcery собирает их ещё в
+  `setLocalDescription`), складываются в orphan-буфер и переносятся в очередь звонка;
+- **F3**: не-`OK` `setRemoteDescription(answer)` теперь завершает звонок с уведомлением собеседника,
+  а не оставляет UI в `Connecting`;
+- плюс F4–F15: неблокирующие обработчики SignalR, логирование ICE-состояний
+  (`checking/connected/failed`), авто-перерегистрация при `RegistrationLost`, таймаут «нет ответа» 45 с,
+  аудио-ошибки в UI, вынос создания `pc` с UI-потока, guard от двойного Connect.
+
 ## Ревью Шагов 2–3 и исправления
 
 Шаги 2–3 прошли независимый ревью: [`notes/review-step2-3.md`](notes/review-step2-3.md)
@@ -297,9 +371,17 @@ Release-сборка, проверка манифеста/подписи, upload
 26 381 361 байт, `sha256:11bdb3e4…` (на CI debug-keystore создаётся заново, поэтому digest
 отличается от локальной сборки — это нормально).
 
-Оговорка: на реальном устройстве/эмуляторе звонок ещё не запускался (нет подключённого Android
-устройства) — это следующий шаг после Шагов 4–5. 8 кГц G.711, задержка и эхо на конкретном
-телефоне требуют проверки на железе.
+Ревью Шагов 4–5 и Linux-проба: `notes/review-step4-5.md` + `probe/review45/` — два реальных
+`RTCPeerConnection` через CallServer дошли до `connected`, PCMU/8000 согласован, 25/25 кадров
+получено. После исправлений must-fix заново проверено: клиент собирается с **0 warnings / 0 errors**.
+
+Шаги 4–5 добавляют `WebRtcCallService` и UI; клиент по-прежнему собирается без предупреждений,
+APK содержит встроенные managed-сборки (`lib/arm64-v8a/lib_{CallClient,SIPSorcery,...}.dll.so`).
+
+Оговорка: **на реальном устройстве звонок ещё не запускался** — подключённого Android-устройства
+в этой среде нет. Проверены: компиляция, XAML-генерация, сборка APK, контракт сигналинга
+(интеграционный тест сервера). Проверка 8 кГц G.711, задержки, эха и AEC — только на железе,
+по шагам «Ручной тест на двух телефонах» выше.
 
 ## Подключение Android-устройств к серверу в этой среде (WSL2)
 
@@ -324,15 +406,12 @@ New-NetFirewallRule -DisplayName "VoiceBy2k CallServer" -Direction Inbound -Prot
 
 **Android-эмулятор** (на Windows): адрес сервера `http://10.0.2.2:5000`.
 
-## Что дальше (ждёт подтверждения)
+## Что дальше
 
-Шаги 2–3 готовы и собраны. Дальше по плану:
-- **Шаг 4** — `WebRtcCallService`: SignalR-клиент, `RTCPeerConnection`, трек из
-  `AndroidAudioEndPoint.GetAudioSourceFormats()` (PCMU), подписки на `onicecandidate`,
-  `OnAudioFormatsNegotiated`, `OnAudioFrameReceived`, `onconnectionstatechange`, буферизация ICE.
-  Важно (из ревью): подписывать **один** из `OnAudioSourceEncodedSample` /
-  `OnAudioSourceEncodedFrameReady` на `pc.SendAudio` (иначе дублирование звука) и **один** из
-  `pc.OnAudioFrameReceived` / `pc.OnRtpPacketReceived` → `GotEncodedMediaFrame`; вызывать
-  `endpoint.Start()` только после `connected` и после получения разрешения `RECORD_AUDIO`.
-- **Шаг 5** — минималистичный UI с логом + запрос `Permissions.RequestAsync<Permissions.Microphone>()`
-  до `Connect/Call`.
+Все пять шагов плана реализованы. Осталось проверить на реальном железе (два телефона) по
+инструкции выше. Возможные улучшения после MVP-теста:
+- jitter-буфер и подстройка задержки на клиенте (сейчас кадры играются в порядке прихода);
+- `AudioManager.SetCommunicationDevice` на API 31+ вместо устаревшего `SpeakerphoneOn`;
+- audio focus, чтобы музыка других приложений не играла поверх звонка;
+- индикация качества соединения и таймаут «нет ответа»;
+- CI: автоматический прогон сборки сервера/тестов на PR (сейчас флоу только собирает APK).

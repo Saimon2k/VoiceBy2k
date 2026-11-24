@@ -1,4 +1,7 @@
-﻿using Microsoft.Extensions.Logging;
+using CallClient.Audio;
+using CallClient.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace CallClient;
 
@@ -15,10 +18,20 @@ public static class MauiProgram
 				fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
 			});
 
+		// Шаги 3–5: аудио-эндпоинт, сервис звонка и единственная страница.
+		builder.Services.AddSingleton<AndroidAudioEndPoint>();
+		builder.Services.AddSingleton<WebRtcCallService>();
+		builder.Services.AddSingleton<MainPage>();
+
 #if DEBUG
 		builder.Logging.AddDebug();
 #endif
 
-		return builder.Build();
+		var app = builder.Build();
+
+		// SIPSorcery пишет свою диагностику через Microsoft.Extensions.Logging.
+		SIPSorcery.LogFactory.Set(app.Services.GetRequiredService<ILoggerFactory>());
+
+		return app;
 	}
 }
