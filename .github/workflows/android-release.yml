@@ -42,19 +42,21 @@ jobs:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK tools
-        uses: android-actions/setup-android@v3
-
       - name: Ensure Android platform 36 / build-tools 36
         run: |
-          echo "ANDROID_HOME=${ANDROID_HOME:-<empty>}  ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<empty>}"
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK  ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<empty>}"
+          CMDLINE="$(find "$SDK/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | sort | tail -1)"
+          echo "sdkmanager=$CMDLINE"
+          test -n "$CMDLINE" || { echo "::error::sdkmanager not found in $SDK"; exit 1; }
+          yes | "$CMDLINE" --licenses >/dev/null 2>&1 || true
+          # 'tools' SDK-пакет больше не существует — ставим только то, что реально нужно .NET Android 36.
+          "$CMDLINE" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
           java -version
           echo "JAVA_HOME=${JAVA_HOME:-<empty>}"
 
